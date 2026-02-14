@@ -1,0 +1,24 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: settlement
+
+app:
+  rocketmq:
+    namesrv-addr: ${NAMESRV_ADDR:rocketmq-namesrv:9876}
+    consumer-group: ${CONSUMER_GROUP:settlement-consumer-group}
+    topic: ${BET_SETTLEMENTS_TOPIC:bet-settlements}
+    consumer-enabled: true
+    max-retries: 20
+    retry-delay-ms: 2000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

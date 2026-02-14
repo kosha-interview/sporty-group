@@ -1,0 +1,6 @@
+app:
+  generator:
+    enabled: false
+
+INGESTION_BASE_URL: http://ingestion:8081
+MATCHER_BASE_URL: http://matcher:8082

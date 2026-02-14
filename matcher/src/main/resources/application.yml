@@ -1,0 +1,46 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: matcher
+  kafka:
+    bootstrap-servers: ${BOOTSTRAP_SERVERS:kafka:9092}
+    consumer:
+      group-id: ${MATCHER_GROUP:matcher-group}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      auto-startup: true
+  datasource:
+    url: jdbc:h2:mem:matcherdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+app:
+  kafka:
+    event-outcomes-topic: ${EVENT_OUTCOMES_TOPIC:event-outcomes}
+  rocketmq:
+    namesrv-addr: ${NAMESRV_ADDR:rocketmq-namesrv:9876}
+    producer-group: ${PRODUCER_GROUP:matcher-producer-group}
+    topic: ${BET_SETTLEMENTS_TOPIC:bet-settlements}
+    send-timeout-ms: 5000
+    max-retries: 20
+    retry-delay-ms: 2000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

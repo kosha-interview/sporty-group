@@ -1,0 +1,22 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: generator
+
+app:
+  generator:
+    enabled: ${ENABLED:true}
+    events-generated-per-second: ${EVENTS_GENERATED_PER_SECOND:4}
+    bets-generated-per-event: ${BETS_GENERATED_PER_EVENT:10}
+    bets-won-per-event: ${BETS_WON_PER_EVENT:5}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

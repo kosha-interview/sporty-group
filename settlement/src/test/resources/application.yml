@@ -1,0 +1,3 @@
+app:
+  rocketmq:
+    consumer-enabled: false

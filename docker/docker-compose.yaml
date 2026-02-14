@@ -1,0 +1,208 @@
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: sporty-kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+    healthcheck:
+      test: ["CMD-SHELL", "cat /proc/net/tcp /proc/net/tcp6 | grep -q ':2384'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 30
+      start_period: 15s
+
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.3.2
+    container_name: sporty-rocketmq-namesrv
+    command: sh mqnamesrv
+    ports:
+      - "9876:9876"
+    healthcheck:
+      test: ["CMD-SHELL", "ps -ef | grep -E 'NamesrvStartup|mqnamesrv' | grep -v grep > /dev/null"]
+      interval: 1s
+      timeout: 500ms
+      retries: 30
+      start_period: 15s
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.3.2
+    container_name: sporty-rocketmq-broker
+    command:
+      - /bin/sh
+      - -c
+      - /home/rocketmq/rocketmq-5.3.2/bin/mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/rocketmq-5.3.2/conf/broker.conf
+    environment:
+      JAVA_OPT_EXT: "-Drocketmq.broker.diskSpaceWarningLevelRatio=0.99 -Drocketmq.broker.diskSpaceCleanForciblyRatio=0.98"
+    healthcheck:
+      test: ["CMD-SHELL", "ps -ef | grep -E 'BrokerStartup|mqbroker' | grep -v grep > /dev/null"]
+      interval: 1s
+      timeout: 500ms
+      retries: 30
+      start_period: 15s
+    depends_on:
+      rocketmq-namesrv:
+        condition: service_healthy
+    ports:
+      - "10911:10911"
+      - "10909:10909"
+    volumes:
+      - ./rocketmq/broker.conf:/home/rocketmq/rocketmq-5.3.2/conf/broker.conf:ro
+    tmpfs:
+      - /home/rocketmq/store:size=256m
+
+  generator:
+    build:
+      context: ..
+      dockerfile: generator/Dockerfile.generator
+    container_name: sporty-generator
+    environment:
+      INGESTION_BASE_URL: http://ingestion:8081
+      MATCHER_BASE_URL: http://matcher:8082
+      ENABLED: true
+      EVENTS_GENERATED_PER_SECOND: 4
+      BETS_GENERATED_PER_EVENT: 10
+      BETS_WON_PER_EVENT: 3
+    ports:
+      - "8084:8084"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8084/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 20
+      start_period: 10s
+    depends_on:
+      ingestion:
+        condition: service_healthy
+      matcher:
+        condition: service_healthy
+      settlement:
+        condition: service_healthy
+
+  ingestion:
+    build:
+      context: ..
+      dockerfile: ingestion/Dockerfile.ingestion
+    container_name: sporty-ingestion
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      EVENT_OUTCOMES_TOPIC: event-outcomes
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 20
+      start_period: 10s
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  matcher:
+    build:
+      context: ..
+      dockerfile: matcher/Dockerfile.matcher
+    container_name: sporty-matcher
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      EVENT_OUTCOMES_TOPIC: event-outcomes
+      NAMESRV_ADDR: rocketmq-namesrv:9876
+      BET_SETTLEMENTS_TOPIC: bet-settlements
+    ports:
+      - "8082:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 20
+      start_period: 10s
+    depends_on:
+      kafka:
+        condition: service_healthy
+      rocketmq-broker:
+        condition: service_healthy
+
+  settlement:
+    build:
+      context: ..
+      dockerfile: settlement/Dockerfile.settlement
+    container_name: sporty-settlement
+    environment:
+      NAMESRV_ADDR: rocketmq-namesrv:9876
+      BET_SETTLEMENTS_TOPIC: bet-settlements
+    ports:
+      - "8083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 30
+      start_period: 15s
+    depends_on:
+      rocketmq-broker:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: sporty-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:9090/-/healthy | grep -q 'Prometheus Server is Healthy'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 20
+      start_period: 10s
+    depends_on:
+      ingestion:
+        condition: service_healthy
+      matcher:
+        condition: service_healthy
+      settlement:
+        condition: service_healthy
+      generator:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: sporty-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "cat /proc/net/tcp /proc/net/tcp6 | grep -q ':0BB8'"]
+      interval: 1s
+      timeout: 500ms
+      retries: 20
+      start_period: 10s
+    depends_on:
+      prometheus:
+        condition: service_healthy

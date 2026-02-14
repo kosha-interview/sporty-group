@@ -1,0 +1,10 @@
+.git
+**/target
+**/.idea
+**/.vscode
+**/*.iml
+**/.classpath
+**/.project
+**/.settings
+docker
+Home_Assignment_Backend_Engineer_-_Kafka___RocketMQ.pdf

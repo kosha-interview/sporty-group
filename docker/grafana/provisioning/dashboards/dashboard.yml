@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: sporty-business-metrics
+    orgId: 1
+    folder: Sporty
+    type: file
+    disableDeletion: false
+    editable: true
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
